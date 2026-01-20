@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>服装库存盘点助手 / Assistant d'Inventaire</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src='https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js'></script>
+    <style>
+        .loader {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #3498db;
+            border-radius: 50%;
+            width: 30px;
+            height: 30px;
+            animation: spin 2s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen pb-20">
+    <!-- 顶部导航 -->
+    <header class="bg-blue-600 text-white p-4 shadow-md sticky top-0 z-10">
+        <h1 class="text-lg font-bold text-center">库存盘点 / Inventaire Stock</h1>
+    </header>
+
+    <main class="p-4 max-w-md mx-auto">
+        <!-- 标签页切换 -->
+        <div class="flex mb-4 bg-white rounded-lg shadow overflow-hidden text-sm">
+            <button onclick="switchTab('scan')" id="tab-scan" class="flex-1 py-3 px-2 text-center bg-blue-50 text-blue-600 font-medium border-b-2 border-blue-600">
+                扫描<br><span class="text-xs">Scan</span>
+            </button>
+            <button onclick="switchTab('inventory')" id="tab-inventory" class="flex-1 py-3 px-2 text-center text-gray-500 font-medium">
+                记录<br><span class="text-xs">Historique</span>
+            </button>
+            <button onclick="switchTab('settings')" id="tab-settings" class="flex-1 py-3 px-2 text-center text-gray-500 font-medium">
+                资料库<br><span class="text-xs">Base de données</span>
+            </button>
+        </div>
+
+        <!-- 扫描页面 -->
+        <div id="view-scan" class="space-y-4">
+            <!-- 盘点位置与时间设置 -->
+            <div class="bg-blue-50 p-3 rounded-lg border border-blue-100 space-y-3">
+                <div>
+                    <label class="block text-xs font-bold text-blue-800 mb-1">位置 / Lieu (Lot)</label>
+                    <input type="text" id="input-location" class="block w-full rounded border-blue-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 text-sm p-2 border" placeholder="Ex: 1er étage, Entrepôt A...">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-blue-800 mb-1">时间 / Date & Heure</label>
+                    <input type="datetime-local" id="input-date" class="block w-full rounded border-blue-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 text-sm p-2 border">
+                </div>
+            </div>
+
+            <!-- 拍照区域 -->
+            <div class="bg-white p-4 rounded-lg shadow text-center">
+                <div id="image-preview-container" class="mb-4 hidden">
+                    <img id="image-preview" class="w-full h-64 object-contain border rounded bg-gray-50" />
+                </div>
+                
+                <label for="camera-input" class="cursor-pointer bg-blue-600 text-white py-3 px-6 rounded-full font-bold shadow-lg hover:bg-blue-700 active:bg-blue-800 transition flex items-center justify-center gap-2">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+                    </svg>
+                    <span>拍照 / Photo</span>
+                </label>
+                <input type="file" id="camera-input" accept="image/*" capture="environment" class="hidden" onchange="handleImageUpload(event)">
+            </div>
+
+            <!-- 识别状态 -->
+            <div id="ocr-status" class="hidden bg-yellow-50 p-3 rounded-lg border border-yellow-200 text-yellow-800 text-sm flex items-center gap-2">
+                <div class="loader w-4 h-4 border-2"></div>
+                <span id="ocr-status-text">Initialisation...</span>
+            </div>
+
+            <!-- 识别结果表单 -->
+            <div id="result-form" class="hidden bg-white p-4 rounded-lg shadow space-y-3">
+                <h3 class="font-bold text-gray-700 border-b pb-2">识别结果 / Résultat</h3>
+                
+                <div>
+                    <label class="block text-sm font-medium text-gray-700">款号 / Code Produit (SKU)</label>
+                    <div class="flex gap-2">
+                        <input type="text" id="input-sku" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 border p-2" placeholder="Code...">
+                        <button onclick="showSuggestions('sku')" class="mt-1 px-3 py-2 bg-gray-100 border rounded text-gray-600 text-xs">选择/Choisir</button>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-sm font-medium text-gray-700">颜色 / Couleur</label>
+                    <div class="flex gap-2">
+                        <input type="text" id="input-color" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 border p-2" placeholder="Couleur...">
+                        <button onclick="showSuggestions('color')" class="mt-1 px-3 py-2 bg-gray-100 border rounded text-gray-600 text-xs">选择/Choisir</button>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-sm font-medium text-gray-700">尺码 / Taille</label>
+                    <div class="flex gap-2">
+                        <input type="text" id="input-size" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 border p-2" placeholder="Taille...">
+                        <button onclick="showSuggestions('size')" class="mt-1 px-3 py-2 bg-gray-100 border rounded text-gray-600 text-xs">选择/Choisir</button>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-sm font-medium text-gray-700">数量 / Quantité</label>
+                    <input type="number" id="input-qty" value="1" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 border p-2">
+                </div>
+
+                <div class="pt-2">
+                    <button onclick="saveInventory()" class="w-full bg-green-600 text-white py-2 px-4 rounded-lg font-bold hover:bg-green-700 transition">
+                        确认入库 / Valider
+                    </button>
+                </div>
+
+                <!-- 调试信息：显示原始文本 -->
+                <div class="mt-4 pt-4 border-t">
+                    <details>
+                        <summary class="text-xs text-gray-500 cursor-pointer">Original Text / 原始文本</summary>
+                        <pre id="raw-text" class="text-xs text-gray-600 bg-gray-50 p-2 rounded mt-2 whitespace-pre-wrap"></pre>
+                    </details>
+                </div>
+            </div>
+        </div>
+
+        <!-- 库存列表页面 -->
+        <div id="view-inventory" class="hidden space-y-4">
+            <div class="flex justify-between items-center">
+                <h2 class="text-lg font-bold text-gray-800">库存 / Stock</h2>
+                <button onclick="exportCSV()" class="text-sm text-blue-600 font-medium border border-blue-200 px-2 py-1 rounded bg-blue-50">
+                    导出 Excel / Exporter
+                </button>
+            </div>
+            <div id="inventory-list" class="space-y-2">
+                <!-- 列表项将通过 JS 插入 -->
+                <div class="text-center text-gray-500 py-8">暂无数据 / Pas de données</div>
+            </div>
+            <button onclick="clearInventory()" class="w-full text-red-500 text-sm py-2 mt-4 border border-red-200 rounded hover:bg-red-50">
+                清空所有记录 / Tout Effacer
+            </button>
+        </div>
+
+        <!-- 设置/资料库页面 -->
+        <div id="view-settings" class="hidden space-y-4">
+            <div class="bg-white p-4 rounded-lg shadow">
+                <h3 class="font-bold text-gray-800 mb-2">资料库 / Base de Données</h3>
+                <p class="text-xs text-gray-500 mb-4">
+                    在此输入已知信息，程序会自动匹配。用逗号分隔。<br>
+                    Saisissez ici les informations connues pour la reconnaissance automatique. Séparez par des virgules.
+                </p>
+
+                <div class="mb-4">
+                    <label class="block text-sm font-medium text-gray-700">款号列表 / Liste des Codes (SKU)</label>
+                    <textarea id="setting-skus" rows="3" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm border p-2 text-sm" placeholder="A1001, B2001, REF-01..."></textarea>
+                </div>
+
+                <div class="mb-4">
+                    <label class="block text-sm font-medium text-gray-700">颜色列表 / Liste des Couleurs</label>
+                    <textarea id="setting-colors" rows="3" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm border p-2 text-sm" placeholder="Noir, Blanc, Rouge, 黑色, 白色..."></textarea>
+                </div>
+
+                <div class="mb-4">
+                    <label class="block text-sm font-medium text-gray-700">尺码列表 / Liste des Tailles</label>
+                    <textarea id="setting-sizes" rows="3" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm border p-2 text-sm" placeholder="S, M, L, 38, 40, 42..."></textarea>
+                </div>
+
+                <button onclick="saveSettings()" class="w-full bg-blue-600 text-white py-2 px-4 rounded-lg font-bold">
+                    保存设置 / Enregistrer
+                </button>
+
+                <!-- 数据同步工具 -->
+                <div class="border-t pt-4 mt-4">
+                    <h3 class="text-sm font-bold text-gray-600 mb-2">数据同步 / Synchronisation</h3>
+                    <div class="flex space-x-2">
+                        <button onclick="exportSettings()" class="flex-1 bg-blue-50 text-blue-700 py-2 px-2 rounded border border-blue-200 text-xs font-semibold hover:bg-blue-100">
+                            备份设置<br>Sauvegarder
+                        </button>
+                        <button onclick="importSettings()" class="flex-1 bg-blue-50 text-blue-700 py-2 px-2 rounded border border-blue-200 text-xs font-semibold hover:bg-blue-100">
+                            恢复设置<br>Restaurer
+                        </button>
+                    </div>
+                    <p class="text-xs text-gray-400 mt-1 text-center">将电脑设置同步到手机 / Transférer PC vers Mobile</p>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- 弹窗选择器 -->
+    <div id="modal" class="fixed inset-0 bg-black bg-opacity-50 hidden items-center justify-center z-50">
+        <div class="bg-white p-4 rounded-lg w-3/4 max-w-sm max-h-[80vh] flex flex-col">
+            <h3 class="font-bold text-lg mb-2" id="modal-title">选择 / Choisir</h3>
+            <div id="modal-list" class="overflow-y-auto flex-1 space-y-2"></div>
+            <button onclick="closeModal()" class="mt-4 w-full bg-gray-200 text-gray-800 py-2 rounded">关闭 / Fermer</button>
+        </div>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+</html>
